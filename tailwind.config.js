@@ -43,9 +43,9 @@ export default {
       },
       fontFamily: {
         sans: [
-          "'Noto Sans SC'",
           "'PingFang SC'",
           "'Microsoft YaHei'",
+          "'Noto Sans SC'",
           "'Inter'",
           "system-ui",
           "sans-serif",

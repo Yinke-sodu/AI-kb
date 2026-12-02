@@ -294,7 +294,7 @@ function ModelRow({ row, isLast }: { row: typeof modelRows[number]; isLast: bool
             <span style={{
               height: 22, borderRadius: 4, border: "0.79px solid #FFFFFF",
               padding: "3px 6px",
-              fontFamily: '"Noto Sans SC", system-ui',
+              fontFamily: '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui',
               fontSize: 11, fontWeight: 500, color: "#FFFFFF", lineHeight: "15.7px",
               background: "transparent",
               display: "inline-flex", alignItems: "center", justifyContent: "center",

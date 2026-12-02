@@ -56,7 +56,7 @@ body,
 }
 
 body {
-  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Inter",
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Inter",
     system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
