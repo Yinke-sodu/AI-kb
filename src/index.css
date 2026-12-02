@@ -83,6 +83,14 @@ body {
   background: #9ca3af;
 }
 
+/* 隐藏滚动条（用于弹窗内列表） */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* ============ 组件基类 ============ */
 @layer components {
   .card {

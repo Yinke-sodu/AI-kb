@@ -13,6 +13,9 @@ import {
 } from "lucide-react";
 import CreateKnowledgeModal from "../../components/CreateKnowledgeModal";
 import AskBox, { type AskChip } from "../../components/AskBox";
+import SearchModal, {
+  type SearchResult,
+} from "../../components/SearchModal";
 import FilePreviewDrawer, {
   type PreviewFile,
 } from "../../components/FilePreview";
@@ -30,8 +33,24 @@ import kbIcon from "../../assets/kb-icon.png";
 import kbFileIcon from "../../assets/kb-file-icon.png";
 import folderIcon from "../../assets/folder-icon.png";
 
+const RECENT_FILES_KEY = "ai-kb:recent-files";
+
+function loadRecentFiles(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_FILES_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list)
+      ? list.filter((key) => typeof key === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function OverviewPage() {
   const [createOpen, setCreateOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [recentKeys, setRecentKeys] = useState<string[]>(loadRecentFiles);
   const [items, setItems] = useState<KnowledgeBase[]>([]);
   const [openKb, setOpenKb] = useState<string | null>(null);
   const [folderPath, setFolderPath] = useState<number[]>([]);
@@ -52,6 +71,19 @@ export default function OverviewPage() {
   useEffect(() => {
     if (loaded) void saveKbs(items);
   }, [items, loaded]);
+
+  // 记录最近打开的文件（按文件名路径去重，最多 20 条）
+  const markRecent = (key: string) => {
+    setRecentKeys((prev) => {
+      const next = [key, ...prev.filter((item) => item !== key)].slice(0, 20);
+      try {
+        localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
+      } catch {
+        // 忽略本地存储异常
+      }
+      return next;
+    });
+  };
 
   const currentKb = items.find((kb) => kb.id === openKb) ?? null;
 
@@ -121,6 +153,43 @@ export default function OverviewPage() {
           };
         })
     : [];
+
+  // 搜索弹窗：汇总所有知识库中的文件
+  const searchResults: SearchResult[] = [];
+  items.forEach((kb) => {
+    const walk = (list: KbFile[], path: number[], trail: string[]) => {
+      list.forEach((node, index) => {
+        if (node.children) {
+          walk(node.children, [...path, index], [...trail, node.name]);
+          return;
+        }
+        const key = `${kb.id}:${[...trail, node.name].join("/")}`;
+        const openAt = () => {
+          setSearchOpen(false);
+          setOpenKb(kb.id);
+          setFolderPath(path);
+          setSelectedRows(new Set());
+          setPreviewTarget({ path, index });
+        };
+        searchResults.push({
+          key,
+          name: node.name,
+          pathLabel: [kb.name, ...trail].join(" / "),
+          icon: getFileIcon(node.name),
+          thumbnail: node.preview || undefined,
+          onOpen: () => {
+            markRecent(key);
+            openAt();
+          },
+          onOpenFolder: () => {
+            markRecent(key);
+            openAt();
+          },
+        });
+      });
+    };
+    walk(kb.files, [], []);
+  });
 
   const handleImport = (files: File[], folder: boolean) => {
     if (files.length === 0) return;
@@ -294,6 +363,7 @@ export default function OverviewPage() {
             crumbs={["知识库", currentKb.name, ...folderChain.map((f) => f.name)]}
             selectedRows={selectedRows}
             onSelectionChange={setSelectedRows}
+            onSearch={() => setSearchOpen(true)}
             onCreate={() => setCreateOpen(true)}
             onImportFolder={(files) => handleImport(files, true)}
             onUpload={handleAddFiles}
@@ -316,6 +386,12 @@ export default function OverviewPage() {
                 setPreviewTarget(null);
                 setFolderPath([...folderPath, index]);
               } else {
+                markRecent(
+                  `${currentKb.id}:${[
+                    ...folderChain.map((f) => f.name),
+                    node.name,
+                  ].join("/")}`,
+                );
                 setPreviewTarget({ path: folderPath, index });
               }
             }}
@@ -375,6 +451,7 @@ export default function OverviewPage() {
             crumbs={["知识库"]}
             selectedRows={selectedRows}
             onSelectionChange={setSelectedRows}
+            onSearch={() => setSearchOpen(true)}
             onCreate={() => setCreateOpen(true)}
             onImportFolder={(files) => handleImport(files, true)}
             onRename={(index, name) =>
@@ -418,6 +495,13 @@ export default function OverviewPage() {
       <FilePreviewDrawer
         file={previewFile}
         onClose={() => setPreviewTarget(null)}
+      />
+
+      <SearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        results={searchResults}
+        recentKeys={recentKeys}
       />
 
       <CreateKnowledgeModal
@@ -971,6 +1055,7 @@ function KnowledgeList({
   selectedRows,
   onSelectionChange,
   onDeleteSelected,
+  onSearch,
 }: {
   title: string;
   count: number;
@@ -988,6 +1073,7 @@ function KnowledgeList({
   selectedRows: Set<number>;
   onSelectionChange: (next: Set<number>) => void;
   onDeleteSelected?: (indices: number[]) => void;
+  onSearch?: () => void;
 }) {
   const [menuIndex, setMenuIndex] = useState<number | null>(null);
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
@@ -1095,7 +1181,7 @@ function KnowledgeList({
             <IconButton label="刷新">
               <RefreshCw size={14} strokeWidth={1.7} color="#181819" />
             </IconButton>
-            <IconButton label="搜索">
+            <IconButton label="搜索" onClick={onSearch}>
               <Search size={14} strokeWidth={1.7} color="#181819" />
             </IconButton>
             {onUpload ? (
@@ -1775,14 +1861,17 @@ function MoreIcon() {
 function IconButton({
   label,
   children,
+  onClick,
 }: {
   label: string;
   children: React.ReactNode;
+  onClick?: () => void;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
+      onClick={onClick}
       style={{
         width: 36,
         height: 36,

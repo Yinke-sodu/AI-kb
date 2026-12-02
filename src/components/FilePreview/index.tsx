@@ -1,4 +1,5 @@
-import { Folder, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Folder, Maximize2, Minimize2, X } from "lucide-react";
 
 export interface PreviewFile {
   name: string;
@@ -14,6 +15,12 @@ export default function FilePreviewDrawer({
   file: PreviewFile | null;
   onClose: () => void;
 }) {
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!file) setFullscreen(false);
+  }, [file]);
+
   if (!file) return null;
 
   const hasContent = file.text.trim().length > 0;
@@ -26,20 +33,27 @@ export default function FilePreviewDrawer({
         top: 0,
         right: 0,
         bottom: 0,
-        width: 507,
+        left: fullscreen ? 0 : "auto",
+        width: fullscreen ? "auto" : 507,
         background: "#ffffff",
-        boxShadow:
-          "inset 1px 0 0 #e6e6eb, -8px 0 44px -20px rgba(0, 0, 0, 0.02)",
+        boxShadow: fullscreen
+          ? "none"
+          : "inset 1px 0 0 #e6e6eb, -8px 0 44px -20px rgba(0, 0, 0, 0.02)",
         zIndex: 30,
         display: "flex",
         flexDirection: "column",
       }}
     >
-      <DrawerHeader name={file.name} onClose={onClose} />
+      <DrawerHeader
+        name={file.name}
+        fullscreen={fullscreen}
+        onToggle={() => setFullscreen((prev) => !prev)}
+        onClose={onClose}
+      />
 
       <div
         style={{
-          margin: "16px 32px 0",
+          margin: fullscreen ? "20px 32px 0" : "16px 32px 0",
           flex: 1,
           minHeight: 0,
           overflowY: "auto",
@@ -85,16 +99,34 @@ export default function FilePreviewDrawer({
         )}
       </div>
 
-      <DrawerFooter />
+      <DrawerFooter fullscreen={fullscreen} />
     </div>
   );
 }
 
+const iconButtonStyle = {
+  width: 28,
+  height: 28,
+  padding: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  background: "#ffffff",
+  border: "none",
+  borderRadius: 6,
+  cursor: "pointer",
+  flexShrink: 0,
+} as const;
+
 function DrawerHeader({
   name,
+  fullscreen,
+  onToggle,
   onClose,
 }: {
   name: string;
+  fullscreen: boolean;
+  onToggle: () => void;
   onClose: () => void;
 }) {
   return (
@@ -102,7 +134,7 @@ function DrawerHeader({
       style={{
         margin: "32px 32px 0",
         height: 44,
-        paddingBottom: 16,
+        paddingBottom: fullscreen ? 0 : 16,
         borderBottom: "1px solid #f4f4f7",
         display: "flex",
         alignItems: "center",
@@ -123,62 +155,83 @@ function DrawerHeader({
       >
         知识切片 · {name}
       </span>
-      <button
-        type="button"
-        aria-label="关闭预览"
-        onClick={onClose}
-        style={{
-          width: 28,
-          height: 28,
-          padding: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "#ffffff",
-          border: "none",
-          borderRadius: 6,
-          cursor: "pointer",
-          flexShrink: 0,
-        }}
-      >
-        <X size={14} strokeWidth={1.6} color="#181819" />
-      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <button
+          type="button"
+          aria-label={fullscreen ? "退出全屏" : "全屏"}
+          onClick={onToggle}
+          style={iconButtonStyle}
+        >
+          {fullscreen ? (
+            <Minimize2 size={14} strokeWidth={1.6} color="#181819" />
+          ) : (
+            <Maximize2 size={14} strokeWidth={1.6} color="#181819" />
+          )}
+        </button>
+        <button
+          type="button"
+          aria-label="关闭预览"
+          onClick={onClose}
+          style={iconButtonStyle}
+        >
+          <X size={14} strokeWidth={1.6} color="#181819" />
+        </button>
+      </div>
     </div>
   );
 }
 
-function DrawerFooter() {
+function DrawerFooter({ fullscreen }: { fullscreen: boolean }) {
+  const buttonStyle = fullscreen
+    ? {
+        height: 34,
+        padding: "8px 16px",
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        background: "#ffffff",
+        border: "1px solid #f4f4f7",
+        borderRadius: 8,
+        cursor: "pointer",
+        fontSize: 13,
+        fontWeight: 500,
+        lineHeight: "18px",
+        color: "#0f172a",
+      }
+    : {
+        height: 33,
+        padding: "8px 16px",
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        background: "#4f46e5",
+        border: "none",
+        borderRadius: 8,
+        cursor: "pointer",
+        fontSize: 14,
+        fontWeight: 500,
+        lineHeight: "16.8px",
+        color: "#ffffff",
+      };
+
   return (
     <div
       style={{
         margin: "0 32px",
-        padding: "16px 0 18px",
-        borderTop: "1px solid #f4f4f7",
+        padding: fullscreen ? "16px 0 32px" : "16px 0 18px",
+        borderTop: fullscreen ? "none" : "1px solid #f4f4f7",
         display: "flex",
         justifyContent: "flex-end",
         gap: 12,
       }}
     >
-      <button
-        type="button"
-        style={{
-          height: 33,
-          padding: "8px 16px",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          background: "#4f46e5",
-          border: "none",
-          borderRadius: 8,
-          cursor: "pointer",
-          fontSize: 14,
-          fontWeight: 500,
-          lineHeight: "16.8px",
-          color: "#ffffff",
-        }}
-      >
-        <Folder size={14} strokeWidth={2} color="#ffffff" />
-        打开所在目录
+      <button type="button" style={buttonStyle}>
+        <Folder
+          size={14}
+          strokeWidth={fullscreen ? 1.67 : 2}
+          color={fullscreen ? "#181819" : "#ffffff"}
+        />
+        {fullscreen ? "打开所在 NAS 目录" : "打开所在目录"}
       </button>
     </div>
   );
