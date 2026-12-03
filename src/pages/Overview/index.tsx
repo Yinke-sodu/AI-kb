@@ -1,5 +1,7 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDownNarrowWide,
+  ArrowUpNarrowWide,
   LayoutGrid,
   List,
   Plus,
@@ -51,6 +53,7 @@ export default function OverviewPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editIndex, setEditIndex] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [recentKeys, setRecentKeys] = useState<string[]>(loadRecentFiles);
   const [items, setItems] = useState<KnowledgeBase[]>([]);
   const [openKb, setOpenKb] = useState<string | null>(null);
@@ -391,12 +394,15 @@ export default function OverviewPage() {
               date: file.date,
               icon: file.children ? folderIcon : getFileIcon(file.name),
               preview: file.preview || undefined,
+              bytes: file.size,
             }))}
             icon={folderIcon}
             crumbs={["知识库", currentKb.name, ...folderChain.map((f) => f.name)]}
             selectedRows={selectedRows}
             onSelectionChange={setSelectedRows}
             onSearch={() => setSearchOpen(true)}
+            view={viewMode}
+            onViewChange={setViewMode}
             onCreate={() => setCreateOpen(true)}
             onImportFolder={(files) => handleImport(files, true)}
             onUpload={handleAddFiles}
@@ -491,6 +497,7 @@ export default function OverviewPage() {
             rows={items.map((kb) => ({
               name: kb.name,
               description: kb.description,
+              bytes: kb.size,
               size:
                 kb.status === "parsing"
                   ? "解析中…"
@@ -504,6 +511,8 @@ export default function OverviewPage() {
             selectedRows={selectedRows}
             onSelectionChange={setSelectedRows}
             onSearch={() => setSearchOpen(true)}
+            view={viewMode}
+            onViewChange={setViewMode}
             onCreate={() => setCreateOpen(true)}
             onImportFolder={(files) => handleImport(files, true)}
             onRename={(index, name) =>
@@ -1177,6 +1186,8 @@ function KnowledgeList({
   onSelectionChange,
   onDeleteSelected,
   onSearch,
+  view = "list",
+  onViewChange,
 }: {
   title: string;
   count?: number;
@@ -1189,6 +1200,8 @@ function KnowledgeList({
     description?: string;
     /** 图片文件的预览图 */
     preview?: string;
+    /** 文件字节数，用于按大小排序 */
+    bytes?: number;
   }[];
   icon: string;
   crumbs: string[];
@@ -1206,6 +1219,8 @@ function KnowledgeList({
   onSelectionChange: (next: Set<number>) => void;
   onDeleteSelected?: (indices: number[]) => void;
   onSearch?: () => void;
+  view?: "list" | "grid";
+  onViewChange?: (view: "list" | "grid") => void;
 }) {
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [renamingIndex, setRenamingIndex] = useState<number | null>(null);
@@ -1217,6 +1232,106 @@ function KnowledgeList({
   } | null>(null);
   const [selectAllHovered, setSelectAllHovered] = useState(false);
   const [hoveredCheckbox, setHoveredCheckbox] = useState<number | null>(null);
+  // Shift 连选的锚点：只有按住 Shift 点击才会建立
+  const anchorRef = useRef<number | null>(null);
+
+  // Shift 点击：首次点击建立锚点，之后从锚点到当前项整段选中
+  const handleShiftSelect = (index: number) => {
+    if (anchorRef.current === null) {
+      anchorRef.current = index;
+      onSelectionChange(new Set([...selectedRows, sourceIndex(index)]));
+      return;
+    }
+    const start = Math.min(anchorRef.current, index);
+    const end = Math.max(anchorRef.current, index);
+    const next = new Set(selectedRows);
+    for (let i = start; i <= end; i += 1) next.add(sourceIndex(i));
+    onSelectionChange(next);
+  };
+
+  // 选区清空后重置锚点
+  useEffect(() => {
+    if (selectedRows.size === 0) anchorRef.current = null;
+  }, [selectedRows]);
+
+  const handleRowClick = (e: React.MouseEvent, index: number) => {
+    if (e.shiftKey) {
+      handleShiftSelect(index);
+      return;
+    }
+    onRowClick?.(sourceIndex(index));
+  };
+
+  // 双击切换选中（网格视图兼作固定悬浮色）
+  const toggleSelect = (index: number) => {
+    const target = sourceIndex(index);
+    const next = new Set(selectedRows);
+    if (next.has(target)) next.delete(target);
+    else next.add(target);
+    onSelectionChange(next);
+  };
+
+  // 排序菜单（Figma 17-7262）：字段 + 升降序
+  type SortKey = "name" | "type" | "size" | "date";
+  const [sortKey, setSortKey] = useState<SortKey>("name");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [sortMenu, setSortMenu] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+
+  // 展示顺序（排序后仍保留源索引，增删改按源索引回写）
+  const displayIndexes = useMemo(() => {
+    const types = rows.map((row) => {
+      const ext = row.name.split(".").pop() ?? "";
+      return ext.toLowerCase();
+    });
+    return rows
+      .map((_, i) => i)
+      .sort((a, b) => {
+        let cmp = 0;
+        if (sortKey === "name") {
+          cmp = rows[a].name.localeCompare(rows[b].name, "zh-Hans-CN", {
+            numeric: true,
+          });
+        } else if (sortKey === "type") {
+          cmp =
+            types[a].localeCompare(types[b], "zh-Hans-CN", { numeric: true }) ||
+            rows[a].name.localeCompare(rows[b].name, "zh-Hans-CN", {
+              numeric: true,
+            });
+        } else if (sortKey === "size") {
+          cmp = (rows[a].bytes ?? 0) - (rows[b].bytes ?? 0);
+        } else {
+          cmp = rows[a].date.localeCompare(rows[b].date);
+        }
+        return sortDir === "asc" ? cmp : -cmp;
+      });
+  }, [rows, sortKey, sortDir]);
+
+  // 排序菜单：点击外部、滚动或 Esc 关闭
+  useEffect(() => {
+    if (!sortMenu) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-sort-menu]")) return;
+      setSortMenu(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSortMenu(null);
+    };
+    const onScroll = () => setSortMenu(null);
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("scroll", onScroll, true);
+    };
+  }, [sortMenu]);
+
+  const sourceIndex = (position: number) =>
+    displayIndexes[position] ?? position;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1224,7 +1339,7 @@ function KnowledgeList({
       if (renamingIndex !== null) return;
       const el = document.activeElement;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
-      const row = rows[hoveredRow];
+      const row = rows[sourceIndex(hoveredRow)];
       if (!row) return;
       e.preventDefault();
       setRenamingIndex(hoveredRow);
@@ -1237,8 +1352,8 @@ function KnowledgeList({
   const commitRename = () => {
     if (renamingIndex === null) return;
     const name = renameValue.trim();
-    if (name && name !== rows[renamingIndex]?.name) {
-      onRename?.(renamingIndex, name);
+    if (name && name !== rows[sourceIndex(renamingIndex)]?.name) {
+      onRename?.(sourceIndex(renamingIndex), name);
     }
     setRenamingIndex(null);
   };
@@ -1276,17 +1391,17 @@ function KnowledgeList({
           {
             label: "重新索引",
             icon: <RefreshCw size={16} strokeWidth={1.6} />,
-            onClick: () => onReindex?.(contextMenu.index),
+            onClick: () => onReindex?.(sourceIndex(contextMenu.index)),
           },
           {
             label: "编辑",
             icon: <SquarePen size={16} strokeWidth={1.6} />,
-            onClick: () => onEdit?.(contextMenu.index),
+            onClick: () => onEdit?.(sourceIndex(contextMenu.index)),
           },
           {
             label: "删除知识库",
             icon: <Trash2 size={16} strokeWidth={1.6} />,
-            onClick: () => onDelete(contextMenu.index),
+            onClick: () => onDelete(sourceIndex(contextMenu.index)),
           },
         ]
       : [
@@ -1295,7 +1410,9 @@ function KnowledgeList({
                 label: "重命名",
                 onClick: () => {
                   setRenamingIndex(contextMenu.index);
-                  setRenameValue(rows[contextMenu.index]?.name ?? "");
+                  setRenameValue(
+                    rows[sourceIndex(contextMenu.index)]?.name ?? "",
+                  );
                   setHoveredRow(contextMenu.index);
                 },
               }
@@ -1303,7 +1420,8 @@ function KnowledgeList({
           onDeleteSelected
             ? {
                 label: "删除",
-                onClick: () => onDeleteSelected([contextMenu.index]),
+                onClick: () =>
+                  onDeleteSelected([sourceIndex(contextMenu.index)]),
               }
             : null,
         ].filter(
@@ -1337,7 +1455,7 @@ function KnowledgeList({
           </h1>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <IconButton label="刷新">
+            <IconButton label="刷新" onClick={() => window.location.reload()}>
               <RefreshCw size={14} strokeWidth={1.7} color="#181819" />
             </IconButton>
             <IconButton label="搜索" onClick={onSearch}>
@@ -1524,48 +1642,230 @@ function KnowledgeList({
               </button>
             )}
 
-            <div
-              style={{
-                width: 60,
-                height: 34,
-                padding: 4,
-                borderRadius: 8,
-                background: "#f4f4f7",
-                display: "flex",
-                alignItems: "center",
-              }}
-            >
-              <span
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                aria-label="排序"
+                aria-pressed={sortMenu !== null}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = "#ececf1";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "#f4f4f7";
+                }}
+                onClick={(e) => {
+                  if (sortMenu) {
+                    setSortMenu(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setSortMenu({
+                    x: Math.min(rect.right - 148, window.innerWidth - 148 - 8),
+                    y: rect.bottom + 8,
+                  });
+                }}
                 style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 6,
-                  background: "#ffffff",
-                  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.031)",
+                  width: 32,
+                  height: 32,
+                  padding: 0,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
+                  background: "#f4f4f7",
+                  border: "none",
+                  borderRadius: 8,
+                  cursor: "pointer",
                 }}
               >
-                <List size={14} strokeWidth={2} color="#000000" />
-              </span>
-              <span
+                {sortDir === "asc" ? (
+                  <ArrowUpNarrowWide size={14} strokeWidth={1.7} color="#181819" />
+                ) : (
+                  <ArrowDownNarrowWide
+                    size={14}
+                    strokeWidth={1.7}
+                    color="#181819"
+                  />
+                )}
+              </button>
+
+              <div
                 style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 6,
+                  width: 60,
+                  height: 34,
+                  padding: 4,
+                  borderRadius: 8,
+                  background: "#f4f4f7",
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "center",
                 }}
               >
-                <LayoutGrid size={14} strokeWidth={2} color="#000000" />
-              </span>
+                {(
+                  [
+                    { mode: "list", label: "列表视图", icon: <List size={14} strokeWidth={2} color="#000000" /> },
+                    { mode: "grid", label: "网格视图", icon: <LayoutGrid size={14} strokeWidth={2} color="#000000" /> },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.mode}
+                    type="button"
+                    aria-label={item.label}
+                    aria-pressed={view === item.mode}
+                    onClick={() => onViewChange?.(item.mode)}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      padding: 0,
+                      border: "none",
+                      borderRadius: 6,
+                      background: view === item.mode ? "#ffffff" : "transparent",
+                      boxShadow:
+                        view === item.mode
+                          ? "0 1px 2px rgba(0, 0, 0, 0.031)"
+                          : "none",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {item.icon}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
 
+        {/* 网格视图 */}
+        {view === "grid" && (
+          <div style={{ padding: "0 16px", marginTop: 8 }}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(129px, 1fr))",
+                columnGap: 12,
+                rowGap: 16,
+              }}
+            >
+              {displayIndexes.map((src, index) => {
+                const row = rows[src];
+                return (
+                <div
+                  key={index}
+                  data-list-row=""
+                  onClick={(e) => handleRowClick(e, index)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setHoveredRow(index);
+                    if (!selectedRows.has(src)) {
+                      const next = new Set(selectedRows);
+                      next.add(index);
+                      onSelectionChange(next);
+                    }
+                    setContextMenu({
+                      x: Math.min(e.clientX, window.innerWidth - 148 - 8),
+                      y: Math.min(e.clientY, window.innerHeight - 88 - 8),
+                      index,
+                    });
+                  }}
+                  onDoubleClick={() => toggleSelect(index)}
+                  onMouseEnter={() => setHoveredRow(index)}
+                  onMouseLeave={() => setHoveredRow(null)}
+                  style={{
+                    height: 162,
+                    padding: "24px 8px",
+                    borderRadius: 16,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 16,
+                    background:
+                      hoveredRow === index || selectedRows.has(src)
+                        ? "#f4f4f7"
+                        : "transparent",
+                    cursor: onRowClick ? "pointer" : "default",
+                    minWidth: 0,
+                  }}
+                >
+                  {row.preview ? (
+                    <img
+                      src={row.preview}
+                      alt=""
+                      style={{
+                        width: 76,
+                        height: 76,
+                        objectFit: "contain",
+                        borderRadius: 8,
+                        flexShrink: 0,
+                      }}
+                    />
+                  ) : (
+                    <img
+                      src={row.icon ?? icon}
+                      alt=""
+                      width={76}
+                      height={76}
+                      style={{ flexShrink: 0 }}
+                    />
+                  )}
+                  {renamingIndex === index ? (
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onClick={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onBlur={commitRename}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitRename();
+                        } else if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setRenamingIndex(null);
+                        }
+                      }}
+                      style={{
+                        width: "100%",
+                        fontSize: 16,
+                        lineHeight: "22px",
+                        color: "#0b0b0c",
+                        background: "#ffffff",
+                        border: "1px solid #d9d9dd",
+                        borderRadius: 4,
+                        padding: "0 6px",
+                        outline: "none",
+                        textAlign: "center",
+                      }}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        width: "100%",
+                        fontSize: 16,
+                        fontWeight: 400,
+                        lineHeight: "22px",
+                        color: "#0b0b0c",
+                        textAlign: "center",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {row.name}
+                    </span>
+                  )}
+                </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* 表头 */}
+        {view === "list" && (
+        <>
         <div
           style={{
             height: 50,
@@ -1648,6 +1948,51 @@ function KnowledgeList({
             >
               名称
             </span>
+            {/* 文件名排序指示（Figma 2545-42864） */}
+            <button
+              type="button"
+              aria-label="按文件名排序"
+              aria-pressed={sortKey === "name"}
+              onClick={() => {
+                setSortKey("name");
+                setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+              }}
+              style={{
+                width: 8,
+                height: 16,
+                padding: 0,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 2,
+                background: "transparent",
+                border: "none",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <svg width="6" height="5" viewBox="0 0 6 5" fill="none">
+                <path
+                  d="M3 0L6 5H0L3 0Z"
+                  fill={
+                    sortKey === "name" && sortDir === "asc"
+                      ? "#181819"
+                      : "#a4a3aa"
+                  }
+                />
+              </svg>
+              <svg width="6" height="5" viewBox="0 0 6 5" fill="none">
+                <path
+                  d="M3 5L0 0H6L3 5Z"
+                  fill={
+                    sortKey === "name" && sortDir === "desc"
+                      ? "#181819"
+                      : "#d9d9dd"
+                  }
+                />
+              </svg>
+            </button>
           </div>
           <span
             style={{
@@ -1672,17 +2017,19 @@ function KnowledgeList({
         </div>
 
         {/* 文件行 */}
-        {rows.map((row, index) => (
+        {displayIndexes.map((src, index) => {
+          const row = rows[src];
+          return (
           <div
             key={index}
             data-list-row=""
-            onClick={() => onRowClick?.(index)}
+            onClick={(e) => handleRowClick(e, index)}
             onContextMenu={(e) => {
               e.preventDefault();
               setHoveredRow(index);
-              if (!selectedRows.has(index)) {
+              if (!selectedRows.has(src)) {
                 const next = new Set(selectedRows);
-                next.add(index);
+                next.add(src);
                 onSelectionChange(next);
               }
               setContextMenu({
@@ -1691,12 +2038,7 @@ function KnowledgeList({
                 index,
               });
             }}
-            onDoubleClick={() => {
-              const next = new Set(selectedRows);
-              if (next.has(index)) next.delete(index);
-              else next.add(index);
-              onSelectionChange(next);
-            }}
+            onDoubleClick={() => toggleSelect(index)}
             onMouseEnter={() => setHoveredRow(index)}
             onMouseLeave={() => setHoveredRow(null)}
             style={{
@@ -1705,7 +2047,10 @@ function KnowledgeList({
               borderBottom: "1px solid #f4f4f7",
               display: "flex",
               alignItems: "center",
-              background: hoveredRow === index ? "#f4f4f7" : "#ffffff",
+              background:
+                hoveredRow === index || selectedRows.has(src)
+                  ? "#f4f4f7"
+                  : "#ffffff",
               cursor: onRowClick ? "pointer" : "default",
             }}
           >
@@ -1726,16 +2071,16 @@ function KnowledgeList({
                   justifyContent: "center",
                 }}
               >
-                {(hoveredRow === index || selectedRows.has(index)) && (
+                {(hoveredRow === index || selectedRows.has(src)) && (
                   <button
                     type="button"
                     aria-label="选择"
-                    aria-pressed={selectedRows.has(index)}
+                    aria-pressed={selectedRows.has(src)}
                     onClick={(e) => {
                       e.stopPropagation();
                       const next = new Set(selectedRows);
-                      if (next.has(index)) next.delete(index);
-                      else next.add(index);
+                      if (next.has(src)) next.delete(src);
+                      else next.add(src);
                       onSelectionChange(next);
                     }}
                     onMouseEnter={() => setHoveredCheckbox(index)}
@@ -1747,19 +2092,19 @@ function KnowledgeList({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      background: selectedRows.has(index)
+                      background: selectedRows.has(src)
                         ? "#4f46e5"
                         : hoveredCheckbox === index
                           ? "#f4f4f7"
                           : "#ffffff",
-                      border: selectedRows.has(index)
+                      border: selectedRows.has(src)
                         ? "none"
                         : "1.13px solid #d9d9dd",
                       borderRadius: 4,
                       cursor: "pointer",
                     }}
                   >
-                    {selectedRows.has(index) && (
+                    {selectedRows.has(src) && (
                       <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
                         <path
                           d="M2.5 6.2L4.8 8.5L9.5 3.8"
@@ -1890,8 +2235,140 @@ function KnowledgeList({
               {row.date}
             </span>
           </div>
-        ))}
+          );
+        })}
+        </>
+        )}
       </div>
+
+      {sortMenu && (
+        <div
+          data-sort-menu=""
+          style={{
+            position: "fixed",
+            left: sortMenu.x,
+            top: sortMenu.y,
+            zIndex: 60,
+            width: 148,
+            padding: 4,
+            background: "#ffffff",
+            borderRadius: 12,
+            boxShadow: "0 2px 16px -4px rgba(24, 24, 26, 0.05)",
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {(
+              [
+                { key: "name", label: "文件名" },
+                { key: "type", label: "类型" },
+                { key: "size", label: "大小" },
+                { key: "date", label: "创建时间" },
+              ] as { key: SortKey; label: string }[]
+            ).map((field) => (
+              <button
+                key={field.key}
+                type="button"
+                onClick={() => {
+                  setSortKey(field.key);
+                  setSortMenu(null);
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = "#f5f6fa";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "#ffffff";
+                }}
+                style={{
+                  width: 140,
+                  height: 40,
+                  padding: "10px 12px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  background: "#ffffff",
+                  border: "none",
+                  borderRadius: 8,
+                  cursor: "pointer",
+                  fontSize: 14,
+                  fontWeight: 500,
+                  lineHeight: "20px",
+                  color: "#181819",
+                  textAlign: "left",
+                }}
+              >
+                {field.label}
+                {sortKey === field.key && (
+                  <svg width="12" height="8" viewBox="0 0 12 8" fill="none">
+                    <path
+                      d="M1 4L4.5 7L11 1"
+                      stroke="#4f46e5"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+              </button>
+            ))}
+
+            <div style={{ height: 1, background: "#f5f5f5" }} />
+
+            {(
+              [
+                { dir: "asc", label: "升序" },
+                { dir: "desc", label: "降序" },
+              ] as { dir: "asc" | "desc"; label: string }[]
+            ).map((item) => (
+              <button
+                key={item.dir}
+                type="button"
+                onClick={() => {
+                  setSortDir(item.dir);
+                  setSortMenu(null);
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = "#f5f6fa";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "#ffffff";
+                }}
+                style={{
+                  width: 140,
+                  height: 40,
+                  padding: "10px 12px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  background: "#ffffff",
+                  border: "none",
+                  borderRadius: 8,
+                  cursor: "pointer",
+                  fontSize: 14,
+                  fontWeight: 500,
+                  lineHeight: "20px",
+                  color: "#181819",
+                  textAlign: "left",
+                }}
+              >
+                {item.label}
+                {sortDir === item.dir && (
+                  <svg width="12" height="8" viewBox="0 0 12 8" fill="none">
+                    <path
+                      d="M1 4L4.5 7L11 1"
+                      stroke="#4f46e5"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {contextMenu && (
         <div
