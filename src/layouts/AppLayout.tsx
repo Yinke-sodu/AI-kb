@@ -15,11 +15,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const activeKey = getActiveKey(location.pathname);
   // /model 页面里 "知识库" 菜单也高亮（Figma 设计如此）
   const menuActive = activeKey === "model" ? "knowledge" : activeKey;
-  const modelActive = activeKey === "model";
 
   return (
     <div className="flex w-full min-h-screen" style={{ background: "#FFFFFF" }}>
-      <Sidebar activeKey={menuActive} modelActive={modelActive} />
+      <Sidebar activeKey={menuActive} />
       <main className="flex-1 min-w-0 overflow-auto">{children}</main>
     </div>
   );

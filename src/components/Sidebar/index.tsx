@@ -1,18 +1,12 @@
 import { NavLink } from "react-router-dom";
-import { ChevronRight, Plus, Settings } from "lucide-react";
-import kbIcon from "../../assets/kb-icon.png";
+import { Plus } from "lucide-react";
 import kbMenuIcon from "../../assets/kb-menu-icon.png";
-import chatMenuIcon from "../../assets/chat-menu-icon.png";
-import projectIcon from "../../assets/project-icon.png";
 
 interface Props {
   activeKey: string;
-  modelActive?: boolean;
 }
 
-const projects: string[] = [];
-
-export default function Sidebar({ activeKey, modelActive }: Props) {
+export default function Sidebar({ activeKey }: Props) {
   return (
     <aside
       style={{
@@ -31,39 +25,9 @@ export default function Sidebar({ activeKey, modelActive }: Props) {
         flexDirection: "column",
       }}
     >
-      {/* brand-header */}
-      <div style={{ height: 32, display: "flex", alignItems: "center", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <img src={kbIcon} alt="" width={32} height={32} />
-          <span
-            style={{
-              fontSize: 16,
-              fontWeight: 600,
-              color: "#0F172A",
-              lineHeight: "22.4px",
-              whiteSpace: "nowrap",
-            }}
-          >
-            本地知识库
-          </span>
-        </div>
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 400,
-            color: "#CFCFD5",
-            lineHeight: "15.4px",
-            whiteSpace: "nowrap",
-          }}
-        >
-          v1.0.88
-        </span>
-      </div>
-
       {/* Frame 87 */}
       <div
         style={{
-          marginTop: 32,
           display: "flex",
           flexDirection: "column",
           gap: 8,
@@ -71,13 +35,6 @@ export default function Sidebar({ activeKey, modelActive }: Props) {
       >
         {/* menu-section */}
         <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          <NavLink to="/chat" style={{ display: "block" }}>
-            <div style={itemStyle(activeKey === "qa")}>
-              <ChatIcon />
-              <span style={itemTextStyle}>知识问答</span>
-            </div>
-          </NavLink>
-
           <NavLink to="/overview" style={{ display: "block" }}>
             <div style={itemStyle(activeKey === "knowledge")}>
               <img src={kbMenuIcon} alt="" width={18} height={18} />
@@ -97,108 +54,9 @@ export default function Sidebar({ activeKey, modelActive }: Props) {
             </div>
           </NavLink>
         </div>
-
-        {/* Frame 41 项目区 */}
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div
-            style={{
-              height: 40,
-              paddingLeft: 9,
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 400,
-                color: "#A4A3AA",
-                lineHeight: "17.4px",
-              }}
-            >
-              项目
-            </span>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-            {projects.map((name, index) => (
-              <div
-                key={index}
-                style={{
-                  height: 40,
-                  borderRadius: 8,
-                  paddingLeft: 9,
-                  paddingRight: 4,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
-                  <img src={projectIcon} alt="" width={20} height={20} />
-                  <span
-                    style={{
-                      width: 167,
-                      fontSize: 14,
-                      fontWeight: 400,
-                      color: "#5D5C61",
-                      lineHeight: "20.3px",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {name}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
 
       <div style={{ flex: 1, minHeight: 16 }} />
-
-      {/* 关于区域 */}
-      <div style={{ paddingTop: 10 }}>
-        <NavLink to="/model" style={{ display: "block" }}>
-          <div
-            style={{
-              height: 40,
-              paddingLeft: 9,
-              paddingRight: 9,
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              cursor: "pointer",
-            }}
-          >
-            <Settings size={16} strokeWidth={1.6} color="#919191" />
-            <span
-              style={{
-                fontSize: 14,
-                fontWeight: 400,
-                color: modelActive ? "#4F46E5" : "#919191",
-                lineHeight: "20.3px",
-              }}
-            >
-              模型设置
-            </span>
-            <span
-              style={{
-                marginLeft: "auto",
-                width: 15,
-                height: 15,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <ChevronRight size={15} strokeWidth={1.5} color="#262626" />
-            </span>
-          </div>
-        </NavLink>
-      </div>
     </aside>
   );
 }
@@ -223,7 +81,3 @@ const itemTextStyle: React.CSSProperties = {
   color: "#181819",
   lineHeight: "19.6px",
 };
-
-function ChatIcon() {
-  return <img src={chatMenuIcon} alt="" width={18} height={18} />;
-}
