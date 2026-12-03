@@ -16,7 +16,7 @@ export default function ChatPage() {
         style={{ position: "absolute", top: 24, right: 24 }}
       />
 
-      <div style={{ width: 860, margin: "0 auto", paddingTop: 294 }}>
+      <div style={{ width: 860, margin: "0 auto", paddingTop: 394 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <img src={qaLogo} alt="" width={56} height={56} />
           <div
@@ -50,7 +50,7 @@ export default function ChatPage() {
         </div>
 
         <div style={{ marginTop: 24 }}>
-          <AskBox boxShadow="0 4px 24px rgba(0, 0, 0, 0.12)" />
+          <AskBox boxShadow="0 4px 24px -12px rgba(0, 0, 0, 0.12)" />
         </div>
       </div>
     </div>

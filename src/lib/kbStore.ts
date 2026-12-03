@@ -12,6 +12,8 @@ export interface KbFile {
 export interface KnowledgeBase {
   id: string;
   name: string;
+  /** 知识库描述 */
+  description?: string;
   size: number;
   date: string;
   status: "parsing" | "ready" | "error";

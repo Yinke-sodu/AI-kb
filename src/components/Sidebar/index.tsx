@@ -1,6 +1,8 @@
 import { NavLink } from "react-router-dom";
-import { BookOpen, ChevronRight, Plus, Settings } from "lucide-react";
+import { ChevronRight, Plus, Settings } from "lucide-react";
 import kbIcon from "../../assets/kb-icon.png";
+import kbMenuIcon from "../../assets/kb-menu-icon.png";
+import chatMenuIcon from "../../assets/chat-menu-icon.png";
 import projectIcon from "../../assets/project-icon.png";
 
 interface Props {
@@ -78,7 +80,7 @@ export default function Sidebar({ activeKey, modelActive }: Props) {
 
           <NavLink to="/overview" style={{ display: "block" }}>
             <div style={itemStyle(activeKey === "knowledge")}>
-              <BookOpen size={18} strokeWidth={1.25} color="#181819" />
+              <img src={kbMenuIcon} alt="" width={18} height={18} />
               <span style={itemTextStyle}>知识库</span>
               <span
                 style={{
@@ -223,20 +225,5 @@ const itemTextStyle: React.CSSProperties = {
 };
 
 function ChatIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-      <path
-        d="M2 4C2 3.17 2.67 2.5 3.5 2.5H11C11.83 2.5 12.5 3.17 12.5 4V7.5C12.5 8.33 11.83 9 11 9H6.5L4.5 11V9H3.5C2.67 9 2 8.33 2 7.5V4Z"
-        stroke="#000000"
-        strokeWidth="1.2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M6.5 11.5C6.5 10.67 7.17 10 8 10H14.5C15.33 10 16 10.67 16 11.5V14C16 14.83 15.33 15.5 14.5 15.5H12.5L10.5 17V15.5H8C7.17 15.5 6.5 14.83 6.5 14V11.5Z"
-        stroke="#000000"
-        strokeWidth="1.2"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+  return <img src={chatMenuIcon} alt="" width={18} height={18} />;
 }

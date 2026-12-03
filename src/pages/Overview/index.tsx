@@ -2,7 +2,6 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import {
   LayoutGrid,
   List,
-  ListRestart,
   Plus,
   RefreshCw,
   Search,
@@ -12,6 +11,7 @@ import {
   FolderUp,
 } from "lucide-react";
 import CreateKnowledgeModal from "../../components/CreateKnowledgeModal";
+import DeleteConfirmModal from "../../components/DeleteConfirmModal";
 import AskBox, { type AskChip } from "../../components/AskBox";
 import SearchModal, {
   type SearchResult,
@@ -49,6 +49,7 @@ function loadRecentFiles(): string[] {
 
 export default function OverviewPage() {
   const [createOpen, setCreateOpen] = useState(false);
+  const [editIndex, setEditIndex] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [recentKeys, setRecentKeys] = useState<string[]>(loadRecentFiles);
   const [items, setItems] = useState<KnowledgeBase[]>([]);
@@ -60,6 +61,11 @@ export default function OverviewPage() {
     index: number;
   } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   useEffect(() => {
     loadKbs()
@@ -207,6 +213,19 @@ export default function OverviewPage() {
       files.forEach((file) => groups.push({ name: file.name, files: [file] }));
     }
 
+    // 文件夹导入：保留内部目录结构，去掉与知识库同名的顶层目录
+    const importEntries: TreeEntry[][] = groups.map((group) =>
+      folder
+        ? group.files.map((file) => {
+            const parts = file.webkitRelativePath.split("/").filter(Boolean);
+            return {
+              file,
+              parts: parts[0] === group.name ? parts.slice(1) : parts,
+            };
+          })
+        : [],
+    );
+
     const created: KnowledgeBase[] = groups.map((group, index) => ({
       id: `kb-${now.getTime()}-${index}`,
       name: group.name,
@@ -214,11 +233,13 @@ export default function OverviewPage() {
       date: formatDate(now),
       status: "parsing",
       text: "",
-      files: group.files.map((file) => ({
-        name: file.name,
-        size: file.size,
-        date: formatDate(now),
-      })),
+      files: folder
+        ? buildTree(importEntries[index], formatDate(now))
+        : group.files.map((file) => ({
+            name: file.name,
+            size: file.size,
+            date: formatDate(now),
+          })),
     }));
 
     setItems((prev) => [...prev, ...created]);
@@ -239,11 +260,22 @@ export default function OverviewPage() {
                   ...kb,
                   status: "ready",
                   text: results.map((r) => r.text).join("\n\n"),
-                  files: kb.files.map((file, i) => ({
-                    ...file,
-                    text: results[i]?.text ?? "",
-                    preview: results[i]?.preview ?? "",
-                  })),
+                  files: folder
+                    ? applyTreeText(
+                        kb.files,
+                        "",
+                        new Map(
+                          importEntries[index].map((entry, i) => [
+                            entry.parts.join("/"),
+                            results[i] ?? { text: "", preview: "" },
+                          ]),
+                        ),
+                      )
+                    : kb.files.map((file, i) => ({
+                        ...file,
+                        text: results[i]?.text ?? "",
+                        preview: results[i]?.preview ?? "",
+                      })),
                 }
               : kb,
           ),
@@ -352,12 +384,13 @@ export default function OverviewPage() {
         currentKb ? (
           <KnowledgeList
             title={currentKb.name}
-            count={items.length}
+            description={currentKb.description ?? ""}
             rows={visibleFiles.map((file) => ({
               name: file.name,
               size: formatSize(file.size),
               date: file.date,
               icon: file.children ? folderIcon : getFileIcon(file.name),
+              preview: file.preview || undefined,
             }))}
             icon={folderIcon}
             crumbs={["知识库", currentKb.name, ...folderChain.map((f) => f.name)]}
@@ -410,27 +443,45 @@ export default function OverviewPage() {
               setOpenKb(null);
             }}
             onDeleteSelected={(indices) => {
-              const removedSize = indices.reduce(
-                (sum, index) => sum + (visibleFiles[index]?.size ?? 0),
-                0,
-              );
-              setItems((prev) =>
-                prev.map((kb) =>
-                  kb.id === currentKb.id
-                    ? {
-                        ...kb,
-                        size: Math.max(0, kb.size - removedSize),
-                        files: refreshFolderSizes(
-                          updateAtPath(kb.files, folderPath, (list) =>
-                            list.filter((_, i) => !indices.includes(i)),
-                          ),
-                        ),
-                      }
-                    : kb,
-                ),
-              );
-              setSelectedRows(new Set());
-              setPreviewTarget(null);
+              const single =
+                indices.length === 1 ? visibleFiles[indices[0]] : null;
+              const isFolder = !!single?.children;
+              setDeleteConfirm({
+                title: single
+                  ? isFolder
+                    ? "确定删除文件夹？"
+                    : "确定删除文件？"
+                  : "确定删除所选内容？",
+                description: single
+                  ? isFolder
+                    ? "删除后，文件夹中的内容将不可恢复。"
+                    : "删除后，文件将不可恢复。"
+                  : "删除后，所选内容将不可恢复。",
+                onConfirm: () => {
+                  const removedSize = indices.reduce(
+                    (sum, index) => sum + (visibleFiles[index]?.size ?? 0),
+                    0,
+                  );
+                  setItems((prev) =>
+                    prev.map((kb) =>
+                      kb.id === currentKb.id
+                        ? {
+                            ...kb,
+                            size: Math.max(0, kb.size - removedSize),
+                            files: refreshFolderSizes(
+                              updateAtPath(kb.files, folderPath, (list) =>
+                                list.filter((_, i) => !indices.includes(i)),
+                              ),
+                            ),
+                          }
+                        : kb,
+                    ),
+                  );
+                  setSelectedRows(new Set());
+                  setPreviewTarget(null);
+                  setDeleteConfirm(null);
+                },
+              });
             }}
           />
         ) : (
@@ -439,6 +490,7 @@ export default function OverviewPage() {
             count={items.length}
             rows={items.map((kb) => ({
               name: kb.name,
+              description: kb.description,
               size:
                 kb.status === "parsing"
                   ? "解析中…"
@@ -467,15 +519,47 @@ export default function OverviewPage() {
                 setOpenKb(kb.id);
               }
             }}
-            onDelete={(index) =>
-              setItems((prev) => prev.filter((_, i) => i !== index))
-            }
-            onDeleteSelected={(indices) => {
+            onReindex={(index) =>
               setItems((prev) =>
-                prev.filter((_, i) => !indices.includes(i)),
-              );
-              setSelectedRows(new Set());
-            }}
+                prev.map((kb, i) => {
+                  if (i !== index) return kb;
+                  const collect = (list: KbFile[]): string[] =>
+                    list.flatMap((node) =>
+                      node.children ? collect(node.children) : [node.text ?? ""],
+                    );
+                  return {
+                    ...kb,
+                    status: "ready",
+                    text: collect(kb.files).filter(Boolean).join("\n\n"),
+                    files: refreshFolderSizes(kb.files),
+                  };
+                }),
+              )
+            }
+            onEdit={(index) => setEditIndex(index)}
+            onDelete={(index) =>
+              setDeleteConfirm({
+                title: "确定删除知识库？",
+                description: "删除后，知识库中的文件将不可恢复。",
+                onConfirm: () => {
+                  setItems((prev) => prev.filter((_, i) => i !== index));
+                  setDeleteConfirm(null);
+                },
+              })
+            }
+            onDeleteSelected={(indices) =>
+              setDeleteConfirm({
+                title: "确定删除所选知识库？",
+                description: "删除后，知识库中的文件将不可恢复。",
+                onConfirm: () => {
+                  setItems((prev) =>
+                    prev.filter((_, i) => !indices.includes(i)),
+                  );
+                  setSelectedRows(new Set());
+                  setDeleteConfirm(null);
+                },
+              })
+            }
           />
         )
       ) : (
@@ -507,7 +591,7 @@ export default function OverviewPage() {
       <CreateKnowledgeModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreate={(name) => {
+        onCreate={(name, description) => {
           if (name) {
             const now = new Date();
             setItems((prev) => [
@@ -515,6 +599,7 @@ export default function OverviewPage() {
               {
                 id: `kb-${now.getTime()}`,
                 name,
+                description,
                 size: 0,
                 date: formatDate(now),
                 status: "ready",
@@ -525,6 +610,33 @@ export default function OverviewPage() {
           }
           setCreateOpen(false);
         }}
+      />
+
+      <CreateKnowledgeModal
+        open={editIndex !== null}
+        mode="edit"
+        initialName={editIndex !== null ? items[editIndex]?.name ?? "" : ""}
+        initialDescription={
+          editIndex !== null ? items[editIndex]?.description ?? "" : ""
+        }
+        onClose={() => setEditIndex(null)}
+        onCreate={(name, description) => {
+          if (editIndex === null) return;
+          setItems((prev) =>
+            prev.map((kb, i) =>
+              i === editIndex ? { ...kb, name, description } : kb,
+            ),
+          );
+          setEditIndex(null);
+        }}
+      />
+
+      <DeleteConfirmModal
+        open={!!deleteConfirm}
+        title={deleteConfirm?.title ?? ""}
+        description={deleteConfirm?.description ?? ""}
+        onCancel={() => setDeleteConfirm(null)}
+        onConfirm={() => deleteConfirm?.onConfirm()}
       />
     </div>
   );
@@ -740,17 +852,20 @@ function EmptyState({
 }
 
 function NewKnowledgeButton({ onClick }: { onClick: () => void }) {
+  const [hovered, setHovered] = useState(false);
   return (
     <button
       type="button"
       onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       style={{
         display: "flex",
         alignItems: "center",
         gap: 8,
         height: 36,
         padding: "8px 16px",
-        background: "#4f46e5",
+        background: hovered ? "#4338ca" : "#4f46e5",
         borderRadius: 8,
         border: "none",
         cursor: "pointer",
@@ -773,6 +888,7 @@ function UploadMenu({
   onUpload: (files: File[], folder: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -805,13 +921,15 @@ function UploadMenu({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
         style={{
           display: "flex",
           alignItems: "center",
           gap: 8,
           height: 36,
           padding: "8px 16px",
-          background: "#4f46e5",
+          background: hovered ? "#4338ca" : "#4f46e5",
           borderRadius: 8,
           border: "none",
           cursor: "pointer",
@@ -1041,6 +1159,7 @@ function NewKnowledgeMenu({
 function KnowledgeList({
   title,
   count,
+  description,
   rows,
   icon,
   crumbs,
@@ -1049,6 +1168,8 @@ function KnowledgeList({
   onUpload,
   onRename,
   onDelete,
+  onReindex,
+  onEdit,
   onRowClick,
   onBack,
   onCrumbClick,
@@ -1058,8 +1179,17 @@ function KnowledgeList({
   onSearch,
 }: {
   title: string;
-  count: number;
-  rows: { name: string; size: string; date: string; icon?: string }[];
+  count?: number;
+  description?: string;
+  rows: {
+    name: string;
+    size: string;
+    date: string;
+    icon?: string;
+    description?: string;
+    /** 图片文件的预览图 */
+    preview?: string;
+  }[];
   icon: string;
   crumbs: string[];
   onCreate: () => void;
@@ -1067,6 +1197,8 @@ function KnowledgeList({
   onUpload?: (files: File[], folder: boolean) => void;
   onRename?: (index: number, name: string) => void;
   onDelete?: (index: number) => void;
+  onReindex?: (index: number) => void;
+  onEdit?: (index: number) => void;
   onRowClick?: (index: number) => void;
   onBack?: () => void;
   onCrumbClick?: (index: number) => void;
@@ -1075,8 +1207,6 @@ function KnowledgeList({
   onDeleteSelected?: (indices: number[]) => void;
   onSearch?: () => void;
 }) {
-  const [menuIndex, setMenuIndex] = useState<number | null>(null);
-  const [hoveredItem, setHoveredItem] = useState<string | null>(null);
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [renamingIndex, setRenamingIndex] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -1085,11 +1215,13 @@ function KnowledgeList({
     y: number;
     index: number;
   } | null>(null);
+  const [selectAllHovered, setSelectAllHovered] = useState(false);
+  const [hoveredCheckbox, setHoveredCheckbox] = useState<number | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || hoveredRow === null) return;
-      if (renamingIndex !== null || menuIndex !== null) return;
+      if (renamingIndex !== null) return;
       const el = document.activeElement;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
       const row = rows[hoveredRow];
@@ -1100,7 +1232,7 @@ function KnowledgeList({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [hoveredRow, renamingIndex, menuIndex, rows]);
+  }, [hoveredRow, renamingIndex, rows]);
 
   const commitRename = () => {
     if (renamingIndex === null) return;
@@ -1110,26 +1242,6 @@ function KnowledgeList({
     }
     setRenamingIndex(null);
   };
-
-  const menuRef = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => {
-    if (menuIndex === null) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuIndex(null);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuIndex(null);
-    };
-    document.addEventListener("mousedown", onMouseDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuIndex]);
 
   // 右键菜单：点击外部、滚动或 Esc 关闭
   useEffect(() => {
@@ -1152,6 +1264,53 @@ function KnowledgeList({
       document.removeEventListener("scroll", onScroll, true);
     };
   }, [contextMenu]);
+
+  // 知识库列表的右键菜单（Figma 3188-19444）；文件列表保留重命名/删除
+  const contextItems: {
+    label: string;
+    icon?: React.ReactNode;
+    onClick: () => void;
+  }[] = contextMenu
+    ? onDelete
+      ? [
+          {
+            label: "重新索引",
+            icon: <RefreshCw size={16} strokeWidth={1.6} />,
+            onClick: () => onReindex?.(contextMenu.index),
+          },
+          {
+            label: "编辑",
+            icon: <SquarePen size={16} strokeWidth={1.6} />,
+            onClick: () => onEdit?.(contextMenu.index),
+          },
+          {
+            label: "删除知识库",
+            icon: <Trash2 size={16} strokeWidth={1.6} />,
+            onClick: () => onDelete(contextMenu.index),
+          },
+        ]
+      : [
+          onRename
+            ? {
+                label: "重命名",
+                onClick: () => {
+                  setRenamingIndex(contextMenu.index);
+                  setRenameValue(rows[contextMenu.index]?.name ?? "");
+                  setHoveredRow(contextMenu.index);
+                },
+              }
+            : null,
+          onDeleteSelected
+            ? {
+                label: "删除",
+                onClick: () => onDeleteSelected([contextMenu.index]),
+              }
+            : null,
+        ].filter(
+          (item): item is { label: string; onClick: () => void } =>
+            item !== null,
+        )
+    : [];
 
   return (
     <div className="h-full flex flex-col">
@@ -1195,39 +1354,67 @@ function KnowledgeList({
           </div>
         </div>
 
-        <div
-          style={{
-            marginTop: 8,
-            height: 20,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span
-            style={{ fontSize: 14, lineHeight: "19.6px", color: "#475569" }}
-          >
-            已配置知识库
-          </span>
-          <span
+        {(description !== undefined || count !== undefined) && (
+          <div
             style={{
-              width: 4,
-              height: 4,
-              borderRadius: "50%",
-              background: "#94a3b8",
-            }}
-          />
-          <span
-            style={{
-              fontSize: 14,
-              lineHeight: "19.6px",
-              fontWeight: 600,
-              color: "#4f46e5",
+              marginTop: 8,
+              height: 20,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              minWidth: 0,
             }}
           >
-            {count} 个
-          </span>
-        </div>
+            {description ? (
+              <span
+                style={{
+                  fontSize: 14,
+                  lineHeight: "19.6px",
+                  color: "#475569",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  minWidth: 0,
+                }}
+              >
+                {description}
+              </span>
+            ) : count !== undefined ? (
+              <>
+                <span
+                  style={{
+                    fontSize: 14,
+                    lineHeight: "19.6px",
+                    color: "#475569",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  已配置知识库
+                </span>
+                <span
+                  style={{
+                    width: 4,
+                    height: 4,
+                    borderRadius: "50%",
+                    background: "#94a3b8",
+                    flexShrink: 0,
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: 14,
+                    lineHeight: "19.6px",
+                    fontWeight: 600,
+                    color: "#4f46e5",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {count} 个
+                </span>
+              </>
+            ) : null}
+          </div>
+        )}
       </div>
 
       <div style={{ marginTop: 1, marginLeft: 32, marginRight: 32 }}>
@@ -1415,6 +1602,8 @@ function KnowledgeList({
                       : new Set(rows.map((_, i) => i)),
                   );
                 }}
+                onMouseEnter={() => setSelectAllHovered(true)}
+                onMouseLeave={() => setSelectAllHovered(false)}
                 style={{
                   width: 17,
                 height: 17,
@@ -1430,7 +1619,9 @@ function KnowledgeList({
                 background:
                   rows.length > 0 && selectedRows.size === rows.length
                     ? "#4f46e5"
-                    : "#ffffff",
+                    : selectAllHovered
+                      ? "#f4f4f7"
+                      : "#ffffff",
                 flexShrink: 0,
                 cursor: "pointer",
               }}
@@ -1478,17 +1669,6 @@ function KnowledgeList({
           >
             上传日期
           </span>
-          <span
-            style={{
-              width: 113,
-              fontSize: 13.5204,
-              lineHeight: "22.534px",
-              color: "#a4a3aa",
-              textAlign: "right",
-            }}
-          >
-            操作
-          </span>
         </div>
 
         {/* 文件行 */}
@@ -1499,7 +1679,6 @@ function KnowledgeList({
             onClick={() => onRowClick?.(index)}
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenuIndex(null);
               setHoveredRow(index);
               if (!selectedRows.has(index)) {
                 const next = new Set(selectedRows);
@@ -1526,10 +1705,7 @@ function KnowledgeList({
               borderBottom: "1px solid #f4f4f7",
               display: "flex",
               alignItems: "center",
-              background:
-                menuIndex === index || hoveredRow === index
-                  ? "#f4f4f7"
-                  : "#ffffff",
+              background: hoveredRow === index ? "#f4f4f7" : "#ffffff",
               cursor: onRowClick ? "pointer" : "default",
             }}
           >
@@ -1562,6 +1738,8 @@ function KnowledgeList({
                       else next.add(index);
                       onSelectionChange(next);
                     }}
+                    onMouseEnter={() => setHoveredCheckbox(index)}
+                    onMouseLeave={() => setHoveredCheckbox(null)}
                     style={{
                       width: 16,
                       height: 16,
@@ -1569,7 +1747,11 @@ function KnowledgeList({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      background: selectedRows.has(index) ? "#4f46e5" : "#ffffff",
+                      background: selectedRows.has(index)
+                        ? "#4f46e5"
+                        : hoveredCheckbox === index
+                          ? "#f4f4f7"
+                          : "#ffffff",
                       border: selectedRows.has(index)
                         ? "none"
                         : "1.13px solid #d9d9dd",
@@ -1591,13 +1773,28 @@ function KnowledgeList({
                   </button>
                 )}
               </span>
-              <img
-                src={row.icon ?? icon}
-                alt=""
-                width={24}
-                height={24}
-                style={{ marginLeft: 8, flexShrink: 0 }}
-              />
+              {row.preview ? (
+                <img
+                  src={row.preview}
+                  alt=""
+                  width={24}
+                  style={{
+                    marginLeft: 8,
+                    flexShrink: 0,
+                    height: "auto",
+                    maxHeight: 32,
+                    objectFit: "contain",
+                  }}
+                />
+              ) : (
+                <img
+                  src={row.icon ?? icon}
+                  alt=""
+                  width={24}
+                  height={24}
+                  style={{ marginLeft: 8, flexShrink: 0 }}
+                />
+              )}
               {renamingIndex === index ? (
                 <input
                   autoFocus
@@ -1631,19 +1828,45 @@ function KnowledgeList({
                   }}
                 />
               ) : (
-                <span
+                <div
                   style={{
                     marginLeft: 8,
-                    fontSize: 15.7738,
-                    lineHeight: "22.534px",
-                    color: "#181819",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    flex: 1,
+                    minWidth: 0,
                   }}
                 >
-                  {row.name}
-                </span>
+                  <span
+                    style={{
+                      fontSize: 15.7738,
+                      lineHeight: "22.534px",
+                      color: "#181819",
+                      whiteSpace: "nowrap",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {row.name}
+                  </span>
+                  {hoveredRow === index && row.description && (
+                    <span
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 400,
+                        lineHeight: "20px",
+                        color: "#a4a3aa",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        minWidth: 0,
+                        flex: 1,
+                      }}
+                    >
+                      {row.description}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
             <span
@@ -1666,106 +1889,6 @@ function KnowledgeList({
             >
               {row.date}
             </span>
-            <span
-              ref={menuIndex === index ? menuRef : undefined}
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                width: 113,
-                display: "flex",
-                justifyContent: "flex-end",
-                position: "relative",
-              }}
-            >
-              <button
-                type="button"
-                aria-label="更多操作"
-                aria-expanded={menuIndex === index}
-                onClick={() => {
-                  setMenuIndex(menuIndex === index ? null : index);
-                  setHoveredItem(null);
-                }}
-                style={{
-                  width: 28,
-                  height: 28,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: 0,
-                  background: "transparent",
-                  border: "none",
-                  borderRadius: 6,
-                  cursor: "pointer",
-                }}
-              >
-                <MoreIcon />
-              </button>
-
-              {menuIndex === index && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 28,
-                    right: 0,
-                    zIndex: 20,
-                    width: 160,
-                    padding: 4,
-                    background: "#ffffff",
-                    borderRadius: 12,
-                    boxShadow: "0 2px 16px -4px rgba(24, 24, 26, 0.05)",
-                  }}
-                >
-                  {[
-                    {
-                      label: "重新索引",
-                      icon: <ListRestart size={16} strokeWidth={2} />,
-                      onClick: () => setMenuIndex(null),
-                    },
-                    {
-                      label: "编辑",
-                      icon: <SquarePen size={16} strokeWidth={2} />,
-                      onClick: () => setMenuIndex(null),
-                    },
-                    {
-                      label: "删除知识库",
-                      icon: <Trash2 size={16} strokeWidth={2} />,
-                      onClick: () => {
-                        setMenuIndex(null);
-                        onDelete?.(index);
-                      },
-                    },
-                  ].map((item) => (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={item.onClick}
-                      onMouseEnter={() => setHoveredItem(item.label)}
-                      onMouseLeave={() => setHoveredItem(null)}
-                      style={{
-                        width: 152,
-                        height: 40,
-                        padding: "10px 11px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                        background:
-                          hoveredItem === item.label ? "#f4f4f7" : "#ffffff",
-                        border: "none",
-                        borderRadius: 8,
-                        cursor: "pointer",
-                        fontSize: 14,
-                        lineHeight: "20px",
-                        fontWeight: 400,
-                        color: "#181819",
-                        textAlign: "left",
-                      }}
-                    >
-                      {item.icon}
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </span>
           </div>
         ))}
       </div>
@@ -1778,83 +1901,53 @@ function KnowledgeList({
             left: contextMenu.x,
             top: contextMenu.y,
             zIndex: 60,
-            width: 148,
+            width: onDelete ? 160 : 148,
             padding: 4,
             background: "#ffffff",
             borderRadius: 12,
             boxShadow: "0 2px 16px -4px rgba(24, 24, 26, 0.05)",
           }}
         >
-          {[
-            onRename
-              ? {
-                  label: "重命名",
-                  onClick: () => {
-                    setRenamingIndex(contextMenu.index);
-                    setRenameValue(rows[contextMenu.index]?.name ?? "");
-                    setHoveredRow(contextMenu.index);
-                  },
-                }
-              : null,
-            onDeleteSelected
-              ? {
-                  label: "删除",
-                  onClick: () => onDeleteSelected([contextMenu.index]),
-                }
-              : null,
-          ]
-            .filter(
-              (item): item is { label: string; onClick: () => void } =>
-                item !== null,
-            )
-            .map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => {
-                  const action = item.onClick;
-                  setContextMenu(null);
-                  action();
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "#f5f6fa";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "#ffffff";
-                }}
-                style={{
-                  width: 140,
-                  height: 40,
-                  padding: "10px 11px",
-                  display: "flex",
-                  alignItems: "center",
-                  background: "#ffffff",
-                  border: "none",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  fontSize: 14,
-                  lineHeight: "20px",
-                  fontWeight: 400,
-                  color: "#181819",
-                  textAlign: "left",
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
+          {contextItems.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => {
+                const action = item.onClick;
+                setContextMenu(null);
+                action();
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "#f5f6fa";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "#ffffff";
+              }}
+              style={{
+                width: onDelete ? 152 : 140,
+                height: 40,
+                padding: "10px 11px",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "#ffffff",
+                border: "none",
+                borderRadius: 8,
+                cursor: "pointer",
+                fontSize: 14,
+                lineHeight: "20px",
+                fontWeight: 400,
+                color: "#181819",
+                textAlign: "left",
+              }}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
         </div>
       )}
     </div>
-  );
-}
-
-function MoreIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-      <circle cx="2.5" cy="6" r="0.625" fill="#181819" />
-      <circle cx="6" cy="6" r="0.625" fill="#181819" />
-      <circle cx="9.5" cy="6" r="0.625" fill="#181819" />
-    </svg>
   );
 }
 
@@ -1867,21 +1960,24 @@ function IconButton({
   children: React.ReactNode;
   onClick?: () => void;
 }) {
+  const [hovered, setHovered] = useState(false);
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       style={{
         width: 36,
         height: 36,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "#ffffff",
+        background: hovered ? "#f4f4f7" : "#ffffff",
         borderRadius: 8,
         border: "none",
-        boxShadow: "inset 0 0 0 1px #e2e8f0",
+        boxShadow: `inset 0 0 0 1px ${hovered ? "#f4f4f7" : "#e2e8f0"}`,
         cursor: "pointer",
       }}
     >
@@ -1917,7 +2013,9 @@ function AskInput({
     >
       <div style={{ width: "100%", maxWidth: 860 }}>
         <AskBox
-          boxShadow={shadow ? "0 4px 24px -12px rgba(0, 0, 0, 0.06)" : "none"}
+          boxShadow={
+            shadow ? "0 4px 24px -12px rgba(0, 0, 0, 0.12)" : "none"
+          }
           label={label}
           chips={chips}
         />

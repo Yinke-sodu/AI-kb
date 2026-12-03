@@ -4,13 +4,31 @@ import { X } from "lucide-react";
 interface Props {
   open: boolean;
   onClose: () => void;
-  onCreate?: (name: string) => void;
+  onCreate?: (name: string, description: string) => void;
+  mode?: "create" | "edit";
+  initialName?: string;
+  initialDescription?: string;
 }
 
-export default function CreateKnowledgeModal({ open, onClose, onCreate }: Props) {
+export default function CreateKnowledgeModal({
+  open,
+  onClose,
+  onCreate,
+  mode = "create",
+  initialName,
+  initialDescription,
+}: Props) {
+  const isEdit = mode === "edit";
   const [nameFocused, setNameFocused] = useState(true);
-  const [name, setName] = useState("图库");
-  const [description, setDescription] = useState("");
+  const [name, setName] = useState(initialName ?? (isEdit ? "" : "图库"));
+  const [description, setDescription] = useState(initialDescription ?? "");
+
+  useEffect(() => {
+    if (!open) return;
+    setName(initialName ?? (isEdit ? "" : "图库"));
+    setDescription(initialDescription ?? "");
+    setNameFocused(true);
+  }, [open, initialName, initialDescription, isEdit]);
 
   useEffect(() => {
     if (!open) return;
@@ -70,7 +88,7 @@ export default function CreateKnowledgeModal({ open, onClose, onCreate }: Props)
               color: "#0f172a",
             }}
           >
-            新建知识库
+            {isEdit ? "编辑知识库" : "新建知识库"}
           </h2>
           <button
             type="button"
@@ -226,7 +244,11 @@ export default function CreateKnowledgeModal({ open, onClose, onCreate }: Props)
             </button>
             <button
               type="button"
-              onClick={onCreate ? () => onCreate(name.trim()) : onClose}
+              onClick={() =>
+                onCreate && name.trim()
+                  ? onCreate(name.trim(), description.trim())
+                  : onClose()
+              }
               style={{
                 height: 36,
                 padding: "8px 16px",
@@ -240,7 +262,7 @@ export default function CreateKnowledgeModal({ open, onClose, onCreate }: Props)
                 color: "#ffffff",
               }}
             >
-              立即创建
+              {isEdit ? "保存" : "立即创建"}
             </button>
           </div>
         </div>
