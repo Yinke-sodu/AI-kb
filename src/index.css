@@ -135,3 +135,14 @@ body {
     @apply bg-white rounded-modal border border-border-default shadow-modal overflow-hidden;
   }
 }
+
+@keyframes answer-dot-pulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.24;
+  }
+  40% {
+    opacity: 1;
+  }
+}
